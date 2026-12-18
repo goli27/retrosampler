@@ -294,7 +294,7 @@
       const spread = 100 * median(est.map((v) => Math.abs(v - m)));
       const voiced = est.length / frames;
       const conf = voiced * Math.exp(-spread / 35) * (1 - apSum / est.length);
-      notes.push({ id: i, t0, t1, midi: m, key: Math.round(m), conf, levelDb: level, spreadCents: spread });
+      notes.push({ id: i, t0, t1, midi: m, key: Math.round(m), conf, levelDb: level, spreadCents: spread, octFix: oc.shift });
     }
     onProgress('Fertig', 1);
     return { notes, duration, overview: overview(x, sr) };

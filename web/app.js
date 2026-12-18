@@ -396,7 +396,7 @@
   function exportSfz() {
     const inst = S.inst; if (!inst || !inst.sampledIn.length) return;
     const files = [], lines = [];
-    const base = (S.name || 'instrument').replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_').slice(0, 40);
+    const base = (S.name || 'instrument').replace(/\.(wav|flac|mp3|ogg|oga|opus|aiff?|m4a)$/i, '').replace(/[^\w-]+/g, '_').slice(0, 40);
     lines.push(`// RetroSampler-Export aus „${S.name}“`, `// Originalumfang ${noteName(inst.lo)}–${noteName(inst.hi)}, ${S.experimental ? 'ganzer Tonraum (experimentell)' : 'nur Originalumfang'}`,
       '<control>', 'default_path=samples/', '', '<global>', `ampeg_release=${(+$('rel').value / 1000).toFixed(3)}`, 'ampeg_attack=0.003', '');
     const s = activeKeys();

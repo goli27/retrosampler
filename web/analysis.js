@@ -137,10 +137,15 @@
     let pk = 0, pi = 0;
     for (let i = 0; i < env.length; i++) if (env[i] > pk) { pk = env[i]; pi = i; }
     let mn = pk;
-    for (let i = 0; i <= pi; i++) if (env[i] < mn) mn = env[i];
+    // Minimum nur kurz vor dem Maximum suchen (sonst zählt das Tal des Vorgängers)
+    for (let i = Math.max(0, pi - Math.round(0.03 * sr)); i <= pi; i++) if (env[i] < mn) mn = env[i];
     // vom Maximum rückwärts bis zum Anstiegsbeginn
     const thr = mn + 0.2 * (pk - mn);
     for (let i = pi; i > 0; i--) if (env[i] < thr) return (a + i - k) / sr;
+    // kein klarer Anstieg (Vorgänger klingt laut weiter): steilste Stelle nehmen
+    let bi = pi, bs = -Infinity;
+    for (let i = k; i <= pi; i++) { const d = env[i] - env[i - k]; if (d > bs) { bs = d; bi = i; } }
+    return (a + bi - k) / sr;
     return t;
   }
 
@@ -182,6 +187,47 @@
       if (Math.abs(den) > 1e-12) tr = tau + (0.5 * (a - c)) / den;
     }
     return { f0: srA / tr, ap: cm[tau] };
+  }
+
+  // Harmonische Evidenz für Grundfrequenz c: Energie auf den Harmonischen minus
+  // Energie genau dazwischen. Entscheidet zwischen f/2, f und 2f (Oktavfehler).
+  function harmonicScore(mag, binHz, c, nyq) {
+    const peak = (fr) => {
+      const a = Math.max(1, Math.floor((fr * 0.975) / binHz)), b = Math.min(mag.length - 1, Math.ceil((fr * 1.025) / binHz));
+      let m = 0; for (let k = a; k <= b; k++) if (mag[k] > m) m = mag[k];
+      return m;
+    };
+    let s = 0;
+    for (let h = 1; h <= 10 && h * c < nyq; h++) s += (peak(h * c) - peak((h - 0.5) * c)) / Math.sqrt(h);
+    return s;
+  }
+
+  function segmentSpectrum(y, srA, t0, t1, N = 4096) {
+    const a = Math.round((t0 + 0.015) * srA);
+    const L = Math.max(512, Math.min(N, Math.round((t1 - t0 - 0.015) * srA)));
+    const re = new Float32Array(N), im = new Float32Array(N);
+    for (let i = 0; i < L && a + i < y.length; i++) re[i] = y[a + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (L - 1)));
+    fft(re, im);
+    const mag = new Float32Array(N / 2);
+    let mx = 1e-12;
+    for (let k = 0; k < N / 2; k++) { mag[k] = Math.sqrt(Math.hypot(re[k], im[k])); if (mag[k] > mx) mx = mag[k]; }
+    for (let k = 0; k < N / 2; k++) mag[k] /= mx;
+    return { mag, binHz: srA / N };
+  }
+
+  function resolveOctave(y, srA, t0, t1, midi) {
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const { mag, binHz } = segmentSpectrum(y, srA, t0, t1);
+    const nyq = 0.45 * srA;
+    const base = harmonicScore(mag, binHz, f, nyq);
+    let best = 0, bs = base;
+    for (const o of [-1, 1]) {
+      const c = f * Math.pow(2, o);
+      if (c < 40 || c > 1800) continue;
+      const sc = harmonicScore(mag, binHz, c, nyq);
+      if (sc > bs * 1.1 + 0.02) { bs = sc; best = o; }
+    }
+    return { shift: best, score: base };
   }
 
   function median(a) {
@@ -241,7 +287,10 @@
       }
       const level = rmsDb(x, Math.round(t0 * sr), Math.round((t0 + 0.08) * sr));
       if (!est.length) { notes.push({ id: i, t0, t1, midi: null, key: null, conf: 0, levelDb: level, spreadCents: null }); continue; }
-      const m = median(est);
+      let m = median(est);
+      // Oktave anhand des Spektrums prüfen (YIN verrutscht bei alten Aufnahmen gern)
+      const oc = resolveOctave(y, srA, t0, t1, m);
+      if (oc.shift) { m += 12 * oc.shift; for (let j = 0; j < est.length; j++) est[j] += 12 * oc.shift; }
       const spread = 100 * median(est.map((v) => Math.abs(v - m)));
       const voiced = est.length / frames;
       const conf = voiced * Math.exp(-spread / 35) * (1 - apSum / est.length);
@@ -251,7 +300,7 @@
     return { notes, duration, overview: overview(x, sr) };
   }
 
-  const api = { analyze, mixToMono, downsample, fft, yin, spectralFlux, pickOnsets, refineOnset };
+  const api = { analyze, resolveOctave, harmonicScore, mixToMono, downsample, fft, yin, spectralFlux, pickOnsets, refineOnset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.RetroAnalysis = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

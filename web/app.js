@@ -22,7 +22,7 @@
     ctx: null, master: null, buffer: null, mono: null, sr: 44100, name: '',
     analysis: null, disabled: new Set(), octShift: new Map(),
     inst: null, experimental: false, selected: null,
-    voices: new Map(), rr: new Map(), baseOct: 4, midiOk: false,
+    voices: new Map(), rr: new Map(), baseOct: 4, midiOk: false, ref: 0,
   };
 
   // ---------- Audio-Kontext ----------
@@ -71,17 +71,27 @@
 
   // ---------- Instrument aufbauen ----------
   function effMidi(n) { return n.midi + 12 * (S.octShift.get(n.id) || 0); }
-  function usable(n) { return n.midi != null && !S.disabled.has(n.id) && n.conf >= +$('minConf').value && (!n.poly || $('poly').checked); }
+  // Taste relativ zur Grundstimmung der Aufnahme (alte Platten laufen oft zu schnell/langsam)
+  const keyOf = (n) => Math.round(effMidi(n) - S.ref);
+  const quality = (n) => n.conf * Math.min(1, (n.t1 - n.t0) / 0.3);
+  // Tonhöhe, auf der die Taste klingen soll, und Tonhöhe des Snippets
+  const targetPitch = (key) => key + ($('a440').checked ? 0 : S.ref);
+  const srcPitchOf = (n) => ($('tune').checked ? effMidi(n) : keyOf(n) + S.ref);
+  function usable(n) { return n.midi != null && !S.disabled.has(n.id) && n.conf >= +$('minConf').value && (!n.poly || $('poly').checked) && n.t1 - n.t0 >= +$('minLen').value / 1000; }
 
   function rebuild() {
     const notes = S.analysis.notes.filter(usable);
+    // Grundstimmung: zirkulärer Mittelwert der Abweichungen von der 440-Hz-Stimmung
+    let sx = 0, sy = 0;
+    for (const n of notes) { const a = 2 * Math.PI * (n.midi - Math.round(n.midi)); sx += Math.cos(a); sy += Math.sin(a); }
+    S.ref = notes.length ? Math.atan2(sy, sx) / (2 * Math.PI) : 0;
     // Anschlagstärke: Pegel auf 1..127 abbilden (5.–95. Perzentil)
     const lv = notes.map((n) => n.levelDb).sort((a, b) => a - b);
     const p = (q) => lv[Math.min(lv.length - 1, Math.max(0, Math.round(q * (lv.length - 1))))];
     const lo = p(0.05), hi = p(0.95);
     const byKey = new Map();
     for (const n of notes) {
-      const k = Math.round(effMidi(n));
+      const k = keyOf(n);
       const vel = hi > lo ? Math.max(1, Math.min(127, Math.round(1 + (126 * (n.levelDb - lo)) / (hi - lo)))) : 100;
       if (!byKey.has(k)) byKey.set(k, []);
       byKey.get(k).push({ n, vel });
@@ -103,7 +113,7 @@
     const sampled = [...keys.keys()].sort((a, b) => a - b);
     // Originalumfang robust bestimmen: 1 % / 99 % der Töne, einzelne Ausreißer
     // (Oktavfehler, Obertöne) fallen raus und sind nur im experimentellen Modus spielbar
-    const ks = notes.map((n) => Math.round(effMidi(n))).sort((a, b) => a - b);
+    const ks = notes.map(keyOf).sort((a, b) => a - b);
     const kq = (q) => ks[Math.min(ks.length - 1, Math.max(0, Math.round(q * (ks.length - 1))))];
     const lo0 = ks.length >= 30 ? kq(0.01) : ks[0], hi0 = ks.length >= 30 ? kq(0.99) : ks[ks.length - 1];
     const sampledIn = sampled.filter((k) => k >= lo0 && k <= hi0);
@@ -137,7 +147,8 @@
       `<span><b>${a.notes.length}</b>Toneinsätze</span>` +
       `<span><b>${used}</b>brauchbare Snippets</span>` +
       `<span><b>${inst.sampledIn.length}</b>eigene Tasten</span>` +
-      `<span><b>${span}</b>Originalumfang (${gaps} Lücken${outl ? `, ${outl} Ausreißer` : ''})</span>`;
+      `<span><b>${span}</b>Originalumfang (${gaps} Lücken${outl ? `, ${outl} Ausreißer` : ''})</span>` +
+      `<span><b>${S.ref >= 0 ? '+' : '−'}${Math.abs(Math.round(S.ref * 100))} ct</b>Stimmung der Aufnahme</span>`;
   }
 
   // ---------- Klangerzeugung ----------
@@ -145,7 +156,7 @@
     const e = S.inst.keys.get(src);
     let b = 0; while (b < e.bounds.length && vel > e.bounds[b]) b++;
     const band = e.bands[b];
-    if (!$('rr').checked) return band.reduce((p, c) => (c.n.conf > p.n.conf ? c : p));
+    if (!$('rr').checked) return band.reduce((p, c) => (quality(c.n) > quality(p.n) ? c : p));
     const rk = src + ':' + b;
     let i = S.rr.get(rk);
     if (i == null) i = Math.floor(Math.random() * band.length);
@@ -156,7 +167,7 @@
 
   function snippetBounds(n, jitter = 0) {
     const pre = +$('pre').value / 1000, tail = +$('tail').value / 1000;
-    let a = n.t0 - pre, b = n.t1 + tail;
+    let a = n.t0 - pre, b = n.t1 - 0.004 + tail;
     if (jitter) { const j = (Math.random() * 2 - 1) * jitter; a += j; b += j; }
     const dur = S.buffer.duration;
     a = Math.max(0, Math.min(dur - 0.01, a)); b = Math.max(a + 0.02, Math.min(dur, b));
@@ -182,8 +193,7 @@
     }
     const c = chooseCandidate(src, vel);
     const n = c.n;
-    const srcPitch = $('tune').checked ? effMidi(n) : Math.round(effMidi(n));
-    const rate = Math.pow(2, (key - srcPitch) / 12);
+    const rate = Math.pow(2, (targetPitch(key) - srcPitchOf(n)) / 12);
     const [a, b] = snippetBounds(n, S.experimental ? +$('jit').value / 1000 : 0);
     const node = ctx.createBufferSource();
     node.buffer = S.buffer; node.playbackRate.value = rate;
@@ -355,8 +365,8 @@
     const n = S.selected, has = !!n;
     ['selToggle', 'selDown', 'selUp'].forEach((id) => ($(id).disabled = !has));
     if (!has) { $('selInfo').textContent = 'Kein Snippet gewählt.'; return; }
-    const cents = Math.round((effMidi(n) - Math.round(effMidi(n))) * 100);
-    $('selInfo').textContent = `${noteName(Math.round(effMidi(n)))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? 'mehrstimmig' : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
+    const cents = Math.round((effMidi(n) - S.ref - keyOf(n)) * 100);
+    $('selInfo').textContent = `${noteName(keyOf(n))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? 'mehrstimmig' : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
     $('selToggle').textContent = S.disabled.has(n.id) ? 'Freigeben' : 'Sperren';
   }
   $('selToggle').onclick = () => { const n = S.selected; if (!n) return; S.disabled.has(n.id) ? S.disabled.delete(n.id) : S.disabled.add(n.id); rebuild(); showSel(); };
@@ -423,7 +433,8 @@
           for (let j = 0; j < fo; j++) seg[seg.length - 1 - j] *= j / fo;
           const fname = `${noteName(k).replace('#', 's')}_v${b + 1}_rr${r + 1}.wav`;
           files.push({ name: `${base}/samples/${fname}`, data: wav16(seg, S.sr) });
-          const tune = $('tune').checked ? ` tune=${Math.round((Math.round(effMidi(n)) - effMidi(n)) * 100)}` : '';
+          const tc = Math.round((targetPitch(k) - srcPitchOf(n)) * 100);
+          const tune = tc ? ` tune=${tc}` : '';
           const vol = (20 * Math.log10(normGain(n))).toFixed(1);
           const rand = band.length > 1 ? ` lorand=${(r / band.length).toFixed(3)} hirand=${((r + 1) / band.length).toFixed(3)}` : '';
           lines.push(`<region> sample=${fname} pitch_keycenter=${k} lokey=${lok} hikey=${hik} lovel=${lov} hivel=${hiv}${rand}${tune} volume=${vol}`);
@@ -439,16 +450,17 @@
 
   // ---------- Bedienelemente ----------
   const fmt = {
-    sens: (v) => (+v).toFixed(1), minConf: (v) => Math.round(v * 100) + ' %', pre: (v) => v + ' ms', tail: (v) => v + ' ms',
+    sens: (v) => (+v).toFixed(1), minLen: (v) => (+v ? v + ' ms' : 'aus'), minConf: (v) => Math.round(v * 100) + ' %', pre: (v) => v + ' ms', tail: (v) => v + ' ms',
     rel: (v) => v + ' ms', norm: (v) => v + ' %', vel: (v) => v, vol: (v) => v + ' %', scat: (v) => (+v ? v + ' HT' : 'aus'), jit: (v) => (+v ? v + ' ms' : 'aus'),
   };
-  const outId = { sens: 'sensOut', minConf: 'confOut', pre: 'preOut', tail: 'tailOut', rel: 'relOut', norm: 'normOut', vel: 'velOut', vol: 'volOut', scat: 'scatOut', jit: 'jitOut' };
+  const outId = { minLen: 'minLenOut', sens: 'sensOut', minConf: 'confOut', pre: 'preOut', tail: 'tailOut', rel: 'relOut', norm: 'normOut', vel: 'velOut', vol: 'volOut', scat: 'scatOut', jit: 'jitOut' };
   for (const id in fmt) {
     const el = $(id), upd = () => ($(outId[id]).textContent = fmt[id](el.value));
     el.addEventListener('input', upd); upd();
   }
   $('minConf').addEventListener('input', () => S.analysis && rebuild());
   $('poly').addEventListener('change', () => S.analysis && rebuild());
+  $('minLen').addEventListener('input', () => S.analysis && rebuild());
   $('vol').addEventListener('input', applyVolume);
   $('reanalyze').onclick = runAnalysis;
   $('expBtn').onclick = () => {

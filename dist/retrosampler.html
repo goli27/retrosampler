@@ -247,7 +247,7 @@
     let mean = 0; for (let i = 0; i < n; i++) mean += flux[i]; mean /= n;
     const w = Math.round((0.15 * srA) / hop);
     const minGap = Math.round((0.06 * srA) / hop);
-    const delta = (1.6 / sensitivity) * mean;
+    const delta = (0.55 / sensitivity) * mean;
     const onsets = [];
     let last = -1e9;
     const buf = [];
@@ -509,34 +509,43 @@
       keys.set(k, { list, bands, bounds });
     }
     const sampled = [...keys.keys()].sort((a, b) => a - b);
-    S.inst = { keys, sampled, lo: sampled[0], hi: sampled[sampled.length - 1], refDb: p(0.5) };
+    // Originalumfang robust bestimmen: 1 % / 99 % der Töne, einzelne Ausreißer
+    // (Oktavfehler, Obertöne) fallen raus und sind nur im experimentellen Modus spielbar
+    const ks = notes.map((n) => Math.round(effMidi(n))).sort((a, b) => a - b);
+    const kq = (q) => ks[Math.min(ks.length - 1, Math.max(0, Math.round(q * (ks.length - 1))))];
+    const lo0 = ks.length >= 30 ? kq(0.01) : ks[0], hi0 = ks.length >= 30 ? kq(0.99) : ks[ks.length - 1];
+    const sampledIn = sampled.filter((k) => k >= lo0 && k <= hi0);
+    S.inst = { keys, sampled, sampledIn, lo: sampledIn[0], hi: sampledIn[sampledIn.length - 1], refDb: p(0.5) };
     drawKeyboard(); drawRoll(); updateStats();
     if (sampled.length) S.baseOct = Math.max(1, Math.min(7, Math.floor((S.inst.lo + S.inst.hi) / 24) - 1));
     markBase();
   }
 
+  const activeKeys = () => (S.experimental ? S.inst.sampled : S.inst.sampledIn);
   function nearestSampled(k) {
-    const s = S.inst.sampled; let best = null, bd = 1e9;
+    const s = activeKeys(); let best = null, bd = 1e9;
     for (const x of s) { const d = Math.abs(x - k); if (d < bd || (d === bd && x < k)) { bd = d; best = x; } }
     return best;
   }
   function keyState(k) {
-    if (!S.inst || !S.inst.sampled.length) return 'off';
-    if (S.inst.keys.has(k)) return 'own';
-    if (k >= S.inst.lo && k <= S.inst.hi) return 'fill';
+    if (!S.inst || !S.inst.sampledIn.length) return 'off';
+    const inRange = k >= S.inst.lo && k <= S.inst.hi;
+    if (S.inst.keys.has(k) && (inRange || S.experimental)) return 'own';
+    if (inRange) return 'fill';
     return S.experimental ? 'fill' : 'off';
   }
 
   function updateStats() {
     const a = S.analysis, inst = S.inst;
     const used = [...inst.keys.values()].reduce((s, v) => s + v.list.length, 0);
-    const span = inst.sampled.length ? `${noteName(inst.lo)} – ${noteName(inst.hi)}` : '–';
-    const gaps = inst.sampled.length ? inst.hi - inst.lo + 1 - inst.sampled.length : 0;
+    const span = inst.sampledIn.length ? `${noteName(inst.lo)} – ${noteName(inst.hi)}` : '–';
+    const gaps = inst.sampledIn.length ? inst.hi - inst.lo + 1 - inst.sampledIn.length : 0;
+    const outl = inst.sampled.length - inst.sampledIn.length;
     $('stats').innerHTML =
       `<span><b>${a.notes.length}</b>Toneinsätze</span>` +
       `<span><b>${used}</b>brauchbare Snippets</span>` +
-      `<span><b>${inst.sampled.length}</b>eigene Tasten</span>` +
-      `<span><b>${span}</b>Originalumfang (${gaps} Lücken)</span>`;
+      `<span><b>${inst.sampledIn.length}</b>eigene Tasten</span>` +
+      `<span><b>${span}</b>Originalumfang (${gaps} Lücken${outl ? `, ${outl} Ausreißer` : ''})</span>`;
   }
 
   // ---------- Klangerzeugung ----------
@@ -568,14 +577,14 @@
   }
 
   function noteOn(key, vel = +$('vel').value) {
-    if (!S.inst || !S.inst.sampled.length) return;
+    if (!S.inst || !S.inst.sampledIn.length) return;
     const st = keyState(key);
     if (st === 'off') return;
     const ctx = ensureCtx();
-    let src = S.inst.keys.has(key) ? key : nearestSampled(key);
+    let src = st === 'own' ? key : nearestSampled(key);
     const scat = S.experimental ? +$('scat').value : 0;
     if (scat > 0) {
-      const pool = S.inst.sampled.filter((k) => Math.abs(k - key) <= scat);
+      const pool = activeKeys().filter((k) => Math.abs(k - key) <= scat);
       if (pool.length) src = pool[Math.floor(Math.random() * pool.length)];
     }
     const c = chooseCandidate(src, vel);
@@ -793,15 +802,15 @@
     return new Uint8Array(dv.buffer);
   }
   function exportSfz() {
-    const inst = S.inst; if (!inst || !inst.sampled.length) return;
+    const inst = S.inst; if (!inst || !inst.sampledIn.length) return;
     const files = [], lines = [];
     const base = (S.name || 'instrument').replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_').slice(0, 40);
     lines.push(`// RetroSampler-Export aus „${S.name}“`, `// Originalumfang ${noteName(inst.lo)}–${noteName(inst.hi)}, ${S.experimental ? 'ganzer Tonraum (experimentell)' : 'nur Originalumfang'}`,
       '<control>', 'default_path=samples/', '', '<global>', `ampeg_release=${(+$('rel').value / 1000).toFixed(3)}`, 'ampeg_attack=0.003', '');
-    const s = inst.sampled;
+    const s = activeKeys();
     s.forEach((k, i) => {
-      let lok = i === 0 ? inst.lo : Math.floor((s[i - 1] + k) / 2) + 1;
-      let hik = i === s.length - 1 ? inst.hi : Math.floor((k + s[i + 1]) / 2);
+      let lok = i === 0 ? Math.min(k, inst.lo) : Math.floor((s[i - 1] + k) / 2) + 1;
+      let hik = i === s.length - 1 ? Math.max(k, inst.hi) : Math.floor((k + s[i + 1]) / 2);
       if (S.experimental) { if (i === 0) lok = 0; if (i === s.length - 1) hik = 127; }
       const e = inst.keys.get(k);
       e.bands.forEach((band, b) => {

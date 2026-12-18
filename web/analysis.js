@@ -99,7 +99,7 @@
     let mean = 0; for (let i = 0; i < n; i++) mean += flux[i]; mean /= n;
     const w = Math.round((0.15 * srA) / hop);
     const minGap = Math.round((0.06 * srA) / hop);
-    const delta = (1.6 / sensitivity) * mean;
+    const delta = (0.55 / sensitivity) * mean;
     const onsets = [];
     let last = -1e9;
     const buf = [];

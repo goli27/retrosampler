@@ -39,6 +39,7 @@ for (let i = 0; i < x.length; i++) { x[i] += 0.008 * rnd(); if (Math.abs(rnd()) 
     const d = n.key - t.m;
     if (d === 0) ok++; else if (d % 12 === 0) oct++; else other++;
   }
+  console.log("als mehrstimmig markiert:", r.notes.filter((n) => n.poly).length);
   console.log(`richtig ${ok}, Oktavfehler ${oct}, andere Fehler ${other}, nicht gefunden ${miss} (von ${truth.length})`);
   if (process.argv[2] !== 'nofail' && (oct > truth.length * 0.05 || ok < truth.length * 0.85)) process.exit(1);
 })();

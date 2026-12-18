@@ -1,0 +1,43 @@
+# RetroSampler
+
+Prototyp: Aus einer alten, gemeinfreien Solo-Aufnahme ein spielbares Sampling-Instrument bauen.
+Die Unsauberkeiten der Aufnahme (Rauschen, Raum, Nachklang des vorigen Tons) sind gewollt.
+
+## Ausprobieren
+
+`dist/retrosampler.html` herunterladen und im Browser öffnen (Chrome, Safari, Firefox). Kein Server, keine Installation.
+
+1. **Aufnahme laden:** Datei hineinziehen oder eine der Demo-Aufnahmen von Wikimedia Commons laden
+   (Banjo 1917, Zither, Hawaii-Gitarre 1916).
+2. **Spielen:** mit der Maus, der Computertastatur (`A`–`Ö` weiße Tasten, `W E T Z U O P` schwarze, Oktave `Y`/`X`)
+   oder einem MIDI-Keyboard (Chrome/Edge). Standardmäßig ist nur der Tonumfang spielbar, der in der Aufnahme vorkommt;
+   Lücken darin werden vom nächsten Nachbarton geliehen.
+3. **Experimentell:** schaltet den ganzen Tonraum frei. Alles außerhalb des Originalumfangs wird per
+   Tempo-Pitchshift gespielt (wie ein Band schneller oder langsamer abspielen). Dazu „Streuung“ (zufälliger Quellton)
+   und „Zufall Position“.
+4. **Korrigieren:** In der Snippet-Ansicht jeden erkannten Ton anhören, sperren oder um eine Oktave verschieben
+   (Tonhöhenerkennung verrutscht bei alten Aufnahmen gern um eine Oktave).
+5. **Export:** ZIP mit WAV-Samples und `.sfz`-Datei (Velocity-Layer, Round-Robins) für sfizz, Sforzando usw.
+
+## Wie es funktioniert
+
+`web/analysis.js`
+- Heruntertakten auf ca. 11 kHz
+- Toneinsätze per Spectral Flux mit adaptiver Schwelle, auf volle Abtastrate verfeinert
+- Tonhöhe pro Ton per YIN in den ersten ~350 ms, Median + Streuung ergeben Tonhöhe und „Sicherheit“
+
+`web/app.js`
+- pro MIDI-Taste alle brauchbaren Snippets, nach Pegel in bis zu 3 Velocity-Bänder geteilt, darin Round-Robin
+- Wiedergabe direkt aus der Originaldatei (Vorlauf, Ausklang, Release einstellbar)
+- SFZ/WAV/ZIP-Export ohne Bibliotheken
+
+## Entwickeln
+
+```
+node test/analysis.test.js        # synthetischer Test der Analyse
+python3 tools/build_single.py     # web/* -> dist/retrosampler.html
+```
+
+## Rechte
+
+Nur gemeinfreie oder frei lizenzierte Aufnahmen verwenden. Die Demo-Links zeigen jeweils Quelle und Lizenz.

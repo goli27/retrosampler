@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetroSampler – Found-Footage-Instrument</title>
+<style>
+  :root {
+    --bg: #f4efe6; --panel: #fffaf2; --ink: #2b2620; --muted: #7a6f62; --line: #ddd2c2;
+    --accent: #b5542c; --own: #b5542c; --fill: #e7b79f; --off: #cfc6b8; --ok: #4f7a4a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1916; --panel: #262220; --ink: #efe6d8; --muted: #a8998a; --line: #3d3631;
+      --accent: #e0805a; --own: #e0805a; --fill: #7a4a36; --off: #3a3430; --ok: #8fbf86; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px 8px; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .02em; }
+  h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 8px; }
+  main { padding: 0 24px 32px; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  button { font: inherit; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  label.ctl { display: grid; gap: 2px; min-width: 150px; font-size: 12px; color: var(--muted); }
+  label.ctl output { color: var(--ink); font-variant-numeric: tabular-nums; }
+  label.chk { display: flex; gap: 6px; align-items: center; }
+  .toggle-exp { padding: 8px 14px; border-radius: 999px; font-weight: 600; }
+  .toggle-exp.on { background: #6b3fa0; border-color: #6b3fa0; color: #fff; }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
+  #drop.over { border-color: var(--accent); color: var(--ink); }
+  #status { color: var(--muted); min-height: 1.4em; }
+  .stats { display: flex; gap: 22px; flex-wrap: wrap; font-size: 13px; }
+  .stats b { font-size: 18px; display: block; color: var(--ink); }
+  /* Keyboard */
+  #kbWrap { overflow-x: auto; padding-bottom: 4px; }
+  #kb { position: relative; height: 130px; user-select: none; touch-action: none; }
+  .key { position: absolute; top: 0; border: 1px solid #0003; border-radius: 0 0 4px 4px; display: flex; align-items: flex-end; justify-content: center; font-size: 9px; padding-bottom: 3px; color: #0008; }
+  .key.white { height: 130px; background: #fff; z-index: 1; }
+  .key.black { height: 80px; background: #222; z-index: 2; color: #fff8; }
+  .key.own.white { background: var(--own); color: #fff; }
+  .key.own.black { background: #7d3313; }
+  .key.fill.white { background: var(--fill); }
+  .key.fill.black { background: #8a5a46; }
+  .key.off.white { background: var(--off); color: #0004; }
+  .key.off.black { background: #555; }
+  .key.down { filter: brightness(.75); }
+  .key.base::after { content: ""; position: absolute; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: #2a7; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 4px; border: 1px solid #0002; }
+  /* Roll */
+  #rollWrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  #roll { display: block; cursor: crosshair; }
+  .muted { color: var(--muted); }
+  .credit { font-size: 12px; color: var(--muted); }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RetroSampler <small>Aus einer alten Aufnahme ein spielbares Instrument</small></h1>
+</header>
+<main>
+  <section class="panel">
+    <div class="row">
+      <strong>1 · Aufnahme laden</strong>
+      <input type="file" id="file" accept="audio/*" hidden>
+      <button id="pick">Datei wählen …</button>
+      <span class="muted">oder gemeinfreie Demo direkt von Wikimedia Commons:</span>
+      <span id="demos" class="row"></span>
+    </div>
+    <div id="drop" style="margin-top:10px">Audiodatei hierher ziehen (WAV, FLAC, MP3, OGG …)</div>
+    <div class="row" style="margin-top:10px">
+      <label class="ctl">Empfindlichkeit Toneinsätze <output id="sensOut">1.0</output>
+        <input type="range" id="sens" min="0.4" max="2.5" step="0.1" value="1"></label>
+      <button id="reanalyze" disabled>Neu analysieren</button>
+      <span id="status"></span>
+    </div>
+    <div id="credit" class="credit"></div>
+  </section>
+
+  <section class="panel" id="playPanel" hidden>
+    <div class="row" style="justify-content:space-between">
+      <strong>2 · Spielen</strong>
+      <div class="stats" id="stats"></div>
+      <button id="expBtn" class="toggle-exp" title="Gesamten Tonraum per Pitchshift spielbar machen">Experimentell: AUS</button>
+    </div>
+    <div id="kbWrap" style="margin-top:10px"><div id="kb"></div></div>
+    <div class="legend">
+      <span><i style="background:var(--own)"></i>eigener Ton aus der Aufnahme</span>
+      <span><i style="background:var(--fill)"></i>Lücke, vom Nachbarton geliehen</span>
+      <span><i style="background:var(--off)"></i>außerhalb des Originalumfangs</span>
+      <span>Computertastatur: <kbd>A</kbd>–<kbd>Ö</kbd> weiße, <kbd>W E T Z U O P</kbd> schwarze Tasten, Oktave <kbd>Y</kbd>/<kbd>X</kbd> · MIDI-Keyboard wird automatisch erkannt <span id="midiState"></span></span>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <label class="ctl">Mindest-Sicherheit Tonhöhe <output id="confOut"></output>
+        <input type="range" id="minConf" min="0" max="0.95" step="0.05" value="0.35"></label>
+      <label class="ctl">Vorlauf vor Einsatz <output id="preOut"></output>
+        <input type="range" id="pre" min="0" max="80" step="1" value="8"></label>
+      <label class="ctl">Ausklang (Dreck nach dem Ton) <output id="tailOut"></output>
+        <input type="range" id="tail" min="0" max="3000" step="10" value="250"></label>
+      <label class="ctl">Release <output id="relOut"></output>
+        <input type="range" id="rel" min="10" max="2500" step="10" value="350"></label>
+      <label class="ctl">Lautheit angleichen <output id="normOut"></output>
+        <input type="range" id="norm" min="0" max="100" step="5" value="70"></label>
+      <label class="ctl">Anschlag (Computertastatur) <output id="velOut"></output>
+        <input type="range" id="vel" min="1" max="127" step="1" value="100"></label>
+      <label class="ctl">Lautstärke <output id="volOut"></output>
+        <input type="range" id="vol" min="0" max="150" step="1" value="80"></label>
+      <label class="chk"><input type="checkbox" id="tune"> Intonation glätten</label>
+    </div>
+    <div class="row" id="expCtl" style="margin-top:10px" hidden>
+      <label class="ctl">Streuung (zufälliger Quellton ±) <output id="scatOut"></output>
+        <input type="range" id="scat" min="0" max="24" step="1" value="0"></label>
+      <label class="ctl">Zufall Vorlauf/Position <output id="jitOut"></output>
+        <input type="range" id="jit" min="0" max="300" step="5" value="0"></label>
+      <span class="muted">Im experimentellen Modus wird jede Taste per Tempo-Pitchshift gespielt (wie Band schneller/langsamer abspielen).</span>
+    </div>
+  </section>
+
+  <section class="panel" id="rollPanel" hidden>
+    <div class="row" style="justify-content:space-between">
+      <strong>3 · Snippets prüfen und korrigieren</strong>
+      <span class="muted">Klick auf einen Balken spielt das Snippet. Grau = gesperrt oder zu unsicher.</span>
+    </div>
+    <div class="row" style="margin:8px 0">
+      <span id="selInfo" class="muted">Kein Snippet gewählt.</span>
+      <button id="selToggle" disabled>Sperren</button>
+      <button id="selDown" disabled>Oktave −</button>
+      <button id="selUp" disabled>Oktave +</button>
+      <label class="ctl" style="min-width:120px">Zoom <input type="range" id="zoom" min="10" max="200" value="50"></label>
+    </div>
+    <div id="rollWrap"><canvas id="roll" height="300"></canvas></div>
+  </section>
+
+  <section class="panel" id="exportPanel" hidden>
+    <div class="row">
+      <strong>4 · Exportieren</strong>
+      <button id="exportSfz" class="primary">Als SFZ-Instrument (ZIP) speichern</button>
+      <span class="muted">Lädt in sfizz, Sforzando, Decent Sampler (via Konverter) u. a. Experimentell an = ganzer Tonraum gemappt.</span>
+    </div>
+  </section>
+</main>
+<script src="analysis.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

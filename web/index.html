@@ -27,6 +27,7 @@
   button:disabled { opacity: .45; cursor: default; }
   label.ctl { display: grid; gap: 2px; min-width: 150px; font-size: 12px; color: var(--muted); }
   label.ctl output { color: var(--ink); font-variant-numeric: tabular-nums; }
+  select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   label.chk { display: flex; gap: 6px; align-items: center; }
   .toggle-exp { padding: 8px 14px; border-radius: 999px; font-weight: 600; }
   .toggle-exp.on { background: #6b3fa0; border-color: #6b3fa0; color: #fff; }
@@ -75,7 +76,9 @@
     </div>
     <div id="drop" style="margin-top:10px">Audiodatei hierher ziehen (WAV, FLAC, MP3, OGG …)</div>
     <div class="row" style="margin-top:10px">
-      <label class="ctl">Empfindlichkeit Toneinsätze <output id="sensOut">1.0</output>
+      <label class="ctl">Erkennung
+        <select id="engine"><option value="bp" selected>KI: Basic Pitch (genau, mehrstimmig)</option><option value="fast">Schnell: eigene Analyse</option></select></label>
+      <label class="ctl">Empfindlichkeit Toneinsätze (schnelle Analyse) <output id="sensOut">1.0</output>
         <input type="range" id="sens" min="0.4" max="2.5" step="0.1" value="1"></label>
       <button id="reanalyze" disabled>Neu analysieren</button>
       <span id="status"></span>
@@ -116,7 +119,7 @@
       <label class="chk" title="Jedes Snippet exakt auf seine Taste ziehen (statt der Original-Intonation)"><input type="checkbox" id="tune"> Intonation glätten</label>
       <label class="chk" title="Ganze Aufnahme auf Kammerton 440 Hz ziehen, statt ihrer eigenen Grundstimmung"><input type="checkbox" id="a440"> Auf 440 Hz stimmen</label>
       <label class="chk" title="Aus: pro Taste und Anschlagstärke immer das sicherste Snippet"><input type="checkbox" id="rr" checked> Round Robin</label>
-      <label class="chk" title="Akkorde und Doppelgriffe: Tonhöhe oft mehrdeutig, klingt gern eine Oktave daneben"><input type="checkbox" id="poly"> Mehrstimmige Snippets zulassen</label>
+      <label class="chk" title="Akkorde und Doppelgriffe: Tonhöhe oft mehrdeutig, klingt gern eine Oktave daneben"><input type="checkbox" id="poly"> Akkorde zulassen (auf obersten Ton gemappt)</label>
     </div>
     <div class="row" id="expCtl" style="margin-top:10px" hidden>
       <label class="ctl">Streuung (zufälliger Quellton ±) <output id="scatOut"></output>

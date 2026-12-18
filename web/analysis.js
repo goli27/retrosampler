@@ -318,7 +318,40 @@
     return { notes, duration, overview: overview(x, sr) };
   }
 
-  const api = { analyze, resolveOctave, segmentPeaks, explained, mixToMono, downsample, fft, yin, spectralFlux, pickOnsets, refineOnset };
+  /**
+   * Noten von Basic Pitch (polyphon) in Snippets umwandeln.
+   * events: [{t0, dur, midi (Float, schon in Aufnahme-Stimmung), amp}]
+   * Gleichzeitig angeschlagene Töne (< 40 ms) bilden einen Akkord; der Akkord
+   * wird auf seinen höchsten Ton gemappt (beim Banjo meist die Melodie).
+   */
+  function fromEvents(events, x, sr, duration) {
+    const ev = events.slice().sort((a, b) => a.t0 - b.t0);
+    const groups = [];
+    for (const e of ev) {
+      const g = groups[groups.length - 1];
+      if (g && e.t0 - g[0].t0 < 0.04) g.push(e); else groups.push([e]);
+    }
+    const notes = [];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      let t0 = g[0].t0;
+      const r = refineOnset(x, sr, t0 + 0.01);
+      if (Math.abs(r - t0) < 0.03) t0 = r;
+      const next = i + 1 < groups.length ? groups[i + 1][0].t0 : duration;
+      const maxDur = Math.max(...g.map((e) => e.dur));
+      const t1 = Math.max(t0 + 0.03, Math.min(next, t0 + Math.max(maxDur, 0.05)));
+      const top = g.reduce((p, c) => (c.midi > p.midi ? c : p));
+      const amp = Math.max(...g.map((e) => e.amp));
+      notes.push({
+        id: i, t0, t1, midi: top.midi, key: Math.round(top.midi),
+        conf: 0.4 + 0.6 * Math.min(1, amp / 0.6), levelDb: rmsDb(x, Math.round(t0 * sr), Math.round((t0 + 0.08) * sr)),
+        spreadCents: null, poly: g.length > 1, chord: g.map((e) => e.midi).sort((a, b) => a - b), source: 'basicpitch',
+      });
+    }
+    return notes;
+  }
+
+  const api = { analyze, fromEvents, rmsDb, resolveOctave, segmentPeaks, explained, mixToMono, downsample, fft, yin, spectralFlux, pickOnsets, refineOnset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.RetroAnalysis = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

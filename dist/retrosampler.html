@@ -27,6 +27,7 @@
   button:disabled { opacity: .45; cursor: default; }
   label.ctl { display: grid; gap: 2px; min-width: 150px; font-size: 12px; color: var(--muted); }
   label.ctl output { color: var(--ink); font-variant-numeric: tabular-nums; }
+  select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
   label.chk { display: flex; gap: 6px; align-items: center; }
   .toggle-exp { padding: 8px 14px; border-radius: 999px; font-weight: 600; }
   .toggle-exp.on { background: #6b3fa0; border-color: #6b3fa0; color: #fff; }
@@ -75,7 +76,9 @@
     </div>
     <div id="drop" style="margin-top:10px">Audiodatei hierher ziehen (WAV, FLAC, MP3, OGG …)</div>
     <div class="row" style="margin-top:10px">
-      <label class="ctl">Empfindlichkeit Toneinsätze <output id="sensOut">1.0</output>
+      <label class="ctl">Erkennung
+        <select id="engine"><option value="bp" selected>KI: Basic Pitch (genau, mehrstimmig)</option><option value="fast">Schnell: eigene Analyse</option></select></label>
+      <label class="ctl">Empfindlichkeit Toneinsätze (schnelle Analyse) <output id="sensOut">1.0</output>
         <input type="range" id="sens" min="0.4" max="2.5" step="0.1" value="1"></label>
       <button id="reanalyze" disabled>Neu analysieren</button>
       <span id="status"></span>
@@ -116,7 +119,7 @@
       <label class="chk" title="Jedes Snippet exakt auf seine Taste ziehen (statt der Original-Intonation)"><input type="checkbox" id="tune"> Intonation glätten</label>
       <label class="chk" title="Ganze Aufnahme auf Kammerton 440 Hz ziehen, statt ihrer eigenen Grundstimmung"><input type="checkbox" id="a440"> Auf 440 Hz stimmen</label>
       <label class="chk" title="Aus: pro Taste und Anschlagstärke immer das sicherste Snippet"><input type="checkbox" id="rr" checked> Round Robin</label>
-      <label class="chk" title="Akkorde und Doppelgriffe: Tonhöhe oft mehrdeutig, klingt gern eine Oktave daneben"><input type="checkbox" id="poly"> Mehrstimmige Snippets zulassen</label>
+      <label class="chk" title="Akkorde und Doppelgriffe: Tonhöhe oft mehrdeutig, klingt gern eine Oktave daneben"><input type="checkbox" id="poly"> Akkorde zulassen (auf obersten Ton gemappt)</label>
     </div>
     <div class="row" id="expCtl" style="margin-top:10px" hidden>
       <label class="ctl">Streuung (zufälliger Quellton ±) <output id="scatOut"></output>
@@ -471,7 +474,40 @@
     return { notes, duration, overview: overview(x, sr) };
   }
 
-  const api = { analyze, resolveOctave, segmentPeaks, explained, mixToMono, downsample, fft, yin, spectralFlux, pickOnsets, refineOnset };
+  /**
+   * Noten von Basic Pitch (polyphon) in Snippets umwandeln.
+   * events: [{t0, dur, midi (Float, schon in Aufnahme-Stimmung), amp}]
+   * Gleichzeitig angeschlagene Töne (< 40 ms) bilden einen Akkord; der Akkord
+   * wird auf seinen höchsten Ton gemappt (beim Banjo meist die Melodie).
+   */
+  function fromEvents(events, x, sr, duration) {
+    const ev = events.slice().sort((a, b) => a.t0 - b.t0);
+    const groups = [];
+    for (const e of ev) {
+      const g = groups[groups.length - 1];
+      if (g && e.t0 - g[0].t0 < 0.04) g.push(e); else groups.push([e]);
+    }
+    const notes = [];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      let t0 = g[0].t0;
+      const r = refineOnset(x, sr, t0 + 0.01);
+      if (Math.abs(r - t0) < 0.03) t0 = r;
+      const next = i + 1 < groups.length ? groups[i + 1][0].t0 : duration;
+      const maxDur = Math.max(...g.map((e) => e.dur));
+      const t1 = Math.max(t0 + 0.03, Math.min(next, t0 + Math.max(maxDur, 0.05)));
+      const top = g.reduce((p, c) => (c.midi > p.midi ? c : p));
+      const amp = Math.max(...g.map((e) => e.amp));
+      notes.push({
+        id: i, t0, t1, midi: top.midi, key: Math.round(top.midi),
+        conf: 0.4 + 0.6 * Math.min(1, amp / 0.6), levelDb: rmsDb(x, Math.round(t0 * sr), Math.round((t0 + 0.08) * sr)),
+        spreadCents: null, poly: g.length > 1, chord: g.map((e) => e.midi).sort((a, b) => a - b), source: 'basicpitch',
+      });
+    }
+    return notes;
+  }
+
+  const api = { analyze, fromEvents, rmsDb, resolveOctave, segmentPeaks, explained, mixToMono, downsample, fft, yin, spectralFlux, pickOnsets, refineOnset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.RetroAnalysis = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -532,9 +568,47 @@
     S.buffer = buf; S.sr = buf.sampleRate; S.name = name;
     const chans = []; for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
     S.mono = RetroAnalysis.mixToMono(chans);
-    S.disabled.clear(); S.octShift.clear(); S.selected = null;
     $('credit').innerHTML = credit || '';
     await runAnalysis();
+  }
+
+  // ---------- KI-Erkennung (Spotify Basic Pitch, Apache-2.0, läuft lokal im Browser) ----------
+  const BP_VER = '1.0.1';
+  let bpLib = null, bpModel = null;
+  async function loadBasicPitch() {
+    if (!bpLib) {
+      bpLib = await import(`https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@${BP_VER}/+esm`);
+      bpModel = new bpLib.BasicPitch(`https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@${BP_VER}/model/model.json`);
+      await bpModel.model;
+    }
+    return bpLib;
+  }
+  function circularRef(notes) {
+    let sx = 0, sy = 0;
+    for (const n of notes) { const a = 2 * Math.PI * (n.midi - Math.round(n.midi)); sx += Math.cos(a); sy += Math.sin(a); }
+    return notes.length ? Math.atan2(sy, sx) / (2 * Math.PI) : 0;
+  }
+  async function basicPitchNotes(quick) {
+    setStatus('KI-Modell laden …');
+    const BP = await loadBasicPitch();
+    // Aufnahme vorher auf 440 Hz ziehen, sonst landen Töne einer verstimmten Platte zwischen den Halbtönen
+    const ref = circularRef(quick.notes.filter((n) => n.midi != null && !n.poly && n.conf >= 0.35));
+    const r = Math.pow(2, -ref / 12);
+    const len = Math.ceil((S.mono.length / r) * 22050 / S.sr);
+    const oc = new OfflineAudioContext(1, len, 22050);
+    const ab = oc.createBuffer(1, S.mono.length, S.sr); ab.copyToChannel(S.mono, 0);
+    const src = oc.createBufferSource(); src.buffer = ab; src.playbackRate.value = r; src.connect(oc.destination); src.start();
+    const audio = (await oc.startRendering()).getChannelData(0);
+    const F = [], O = [], C = [];
+    await bpModel.evaluateModel(audio, (f, o, c) => { F.push(...f); O.push(...o); C.push(...c); },
+      (p) => setStatus(`KI-Erkennung … ${Math.round(p * 100)} %`));
+    const evs = BP.noteFramesToTime(BP.addPitchBendsToNoteEvents(C, BP.outputToNotesPoly(F, O, 0.5, 0.3, 5)));
+    const med = (a) => { if (!a || !a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+    const events = evs.map((e) => ({
+      t0: e.startTimeSeconds * r, dur: e.durationSeconds * r, amp: e.amplitude,
+      midi: e.pitchMidi + ref + Math.max(-0.5, Math.min(0.5, med(e.pitchBends) / 3)),
+    }));
+    return RetroAnalysis.fromEvents(events, S.mono, S.sr, S.mono.length / S.sr);
   }
 
   async function runAnalysis() {
@@ -543,7 +617,13 @@
     const t = performance.now();
     S.analysis = await RetroAnalysis.analyze(S.mono, S.sr, { sensitivity: +$('sens').value },
       (msg, p) => setStatus(`${msg} … ${Math.round(p * 100)} %`));
-    setStatus(`„${S.name}“: ${S.analysis.duration.toFixed(1)} s analysiert in ${((performance.now() - t) / 1000).toFixed(1)} s.`);
+    let engine = 'schnelle Analyse';
+    if ($('engine').value === 'bp') {
+      try { S.analysis.notes = await basicPitchNotes(S.analysis); engine = 'KI-Erkennung (Basic Pitch)'; }
+      catch (e) { console.error(e); engine = 'schnelle Analyse (KI nicht verfügbar: ' + e.message + ')'; }
+    }
+    S.disabled.clear(); S.octShift.clear(); S.selected = null;
+    setStatus(`„${S.name}“: ${S.analysis.duration.toFixed(1)} s analysiert in ${((performance.now() - t) / 1000).toFixed(1)} s, ${engine}.`);
     $('reanalyze').disabled = false;
     ['playPanel', 'rollPanel', 'exportPanel'].forEach((id) => ($(id).hidden = false));
     rebuild();
@@ -562,9 +642,8 @@
   function rebuild() {
     const notes = S.analysis.notes.filter(usable);
     // Grundstimmung: zirkulärer Mittelwert der Abweichungen von der 440-Hz-Stimmung
-    let sx = 0, sy = 0;
-    for (const n of notes) { const a = 2 * Math.PI * (n.midi - Math.round(n.midi)); sx += Math.cos(a); sy += Math.sin(a); }
-    S.ref = notes.length ? Math.atan2(sy, sx) / (2 * Math.PI) : 0;
+    const monoN = notes.filter((n) => !n.poly);
+    S.ref = circularRef(monoN.length >= 10 ? monoN : notes);
     // Anschlagstärke: Pegel auf 1..127 abbilden (5.–95. Perzentil)
     const lv = notes.map((n) => n.levelDb).sort((a, b) => a - b);
     const p = (q) => lv[Math.min(lv.length - 1, Math.max(0, Math.round(q * (lv.length - 1))))];
@@ -846,7 +925,7 @@
     ['selToggle', 'selDown', 'selUp'].forEach((id) => ($(id).disabled = !has));
     if (!has) { $('selInfo').textContent = 'Kein Snippet gewählt.'; return; }
     const cents = Math.round((effMidi(n) - S.ref - keyOf(n)) * 100);
-    $('selInfo').textContent = `${noteName(keyOf(n))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? 'mehrstimmig' : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
+    $('selInfo').textContent = `${noteName(keyOf(n))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? (n.chord ? 'Akkord ' + n.chord.map((m) => noteName(Math.round(m - S.ref))).join(' ') : 'mehrstimmig') : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
     $('selToggle').textContent = S.disabled.has(n.id) ? 'Freigeben' : 'Sperren';
   }
   $('selToggle').onclick = () => { const n = S.selected; if (!n) return; S.disabled.has(n.id) ? S.disabled.delete(n.id) : S.disabled.add(n.id); rebuild(); showSel(); };

@@ -52,9 +52,47 @@
     S.buffer = buf; S.sr = buf.sampleRate; S.name = name;
     const chans = []; for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
     S.mono = RetroAnalysis.mixToMono(chans);
-    S.disabled.clear(); S.octShift.clear(); S.selected = null;
     $('credit').innerHTML = credit || '';
     await runAnalysis();
+  }
+
+  // ---------- KI-Erkennung (Spotify Basic Pitch, Apache-2.0, läuft lokal im Browser) ----------
+  const BP_VER = '1.0.1';
+  let bpLib = null, bpModel = null;
+  async function loadBasicPitch() {
+    if (!bpLib) {
+      bpLib = await import(`https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@${BP_VER}/+esm`);
+      bpModel = new bpLib.BasicPitch(`https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@${BP_VER}/model/model.json`);
+      await bpModel.model;
+    }
+    return bpLib;
+  }
+  function circularRef(notes) {
+    let sx = 0, sy = 0;
+    for (const n of notes) { const a = 2 * Math.PI * (n.midi - Math.round(n.midi)); sx += Math.cos(a); sy += Math.sin(a); }
+    return notes.length ? Math.atan2(sy, sx) / (2 * Math.PI) : 0;
+  }
+  async function basicPitchNotes(quick) {
+    setStatus('KI-Modell laden …');
+    const BP = await loadBasicPitch();
+    // Aufnahme vorher auf 440 Hz ziehen, sonst landen Töne einer verstimmten Platte zwischen den Halbtönen
+    const ref = circularRef(quick.notes.filter((n) => n.midi != null && !n.poly && n.conf >= 0.35));
+    const r = Math.pow(2, -ref / 12);
+    const len = Math.ceil((S.mono.length / r) * 22050 / S.sr);
+    const oc = new OfflineAudioContext(1, len, 22050);
+    const ab = oc.createBuffer(1, S.mono.length, S.sr); ab.copyToChannel(S.mono, 0);
+    const src = oc.createBufferSource(); src.buffer = ab; src.playbackRate.value = r; src.connect(oc.destination); src.start();
+    const audio = (await oc.startRendering()).getChannelData(0);
+    const F = [], O = [], C = [];
+    await bpModel.evaluateModel(audio, (f, o, c) => { F.push(...f); O.push(...o); C.push(...c); },
+      (p) => setStatus(`KI-Erkennung … ${Math.round(p * 100)} %`));
+    const evs = BP.noteFramesToTime(BP.addPitchBendsToNoteEvents(C, BP.outputToNotesPoly(F, O, 0.5, 0.3, 5)));
+    const med = (a) => { if (!a || !a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[b.length >> 1]; };
+    const events = evs.map((e) => ({
+      t0: e.startTimeSeconds * r, dur: e.durationSeconds * r, amp: e.amplitude,
+      midi: e.pitchMidi + ref + Math.max(-0.5, Math.min(0.5, med(e.pitchBends) / 3)),
+    }));
+    return RetroAnalysis.fromEvents(events, S.mono, S.sr, S.mono.length / S.sr);
   }
 
   async function runAnalysis() {
@@ -63,7 +101,13 @@
     const t = performance.now();
     S.analysis = await RetroAnalysis.analyze(S.mono, S.sr, { sensitivity: +$('sens').value },
       (msg, p) => setStatus(`${msg} … ${Math.round(p * 100)} %`));
-    setStatus(`„${S.name}“: ${S.analysis.duration.toFixed(1)} s analysiert in ${((performance.now() - t) / 1000).toFixed(1)} s.`);
+    let engine = 'schnelle Analyse';
+    if ($('engine').value === 'bp') {
+      try { S.analysis.notes = await basicPitchNotes(S.analysis); engine = 'KI-Erkennung (Basic Pitch)'; }
+      catch (e) { console.error(e); engine = 'schnelle Analyse (KI nicht verfügbar: ' + e.message + ')'; }
+    }
+    S.disabled.clear(); S.octShift.clear(); S.selected = null;
+    setStatus(`„${S.name}“: ${S.analysis.duration.toFixed(1)} s analysiert in ${((performance.now() - t) / 1000).toFixed(1)} s, ${engine}.`);
     $('reanalyze').disabled = false;
     ['playPanel', 'rollPanel', 'exportPanel'].forEach((id) => ($(id).hidden = false));
     rebuild();
@@ -82,9 +126,8 @@
   function rebuild() {
     const notes = S.analysis.notes.filter(usable);
     // Grundstimmung: zirkulärer Mittelwert der Abweichungen von der 440-Hz-Stimmung
-    let sx = 0, sy = 0;
-    for (const n of notes) { const a = 2 * Math.PI * (n.midi - Math.round(n.midi)); sx += Math.cos(a); sy += Math.sin(a); }
-    S.ref = notes.length ? Math.atan2(sy, sx) / (2 * Math.PI) : 0;
+    const monoN = notes.filter((n) => !n.poly);
+    S.ref = circularRef(monoN.length >= 10 ? monoN : notes);
     // Anschlagstärke: Pegel auf 1..127 abbilden (5.–95. Perzentil)
     const lv = notes.map((n) => n.levelDb).sort((a, b) => a - b);
     const p = (q) => lv[Math.min(lv.length - 1, Math.max(0, Math.round(q * (lv.length - 1))))];
@@ -366,7 +409,7 @@
     ['selToggle', 'selDown', 'selUp'].forEach((id) => ($(id).disabled = !has));
     if (!has) { $('selInfo').textContent = 'Kein Snippet gewählt.'; return; }
     const cents = Math.round((effMidi(n) - S.ref - keyOf(n)) * 100);
-    $('selInfo').textContent = `${noteName(keyOf(n))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? 'mehrstimmig' : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
+    $('selInfo').textContent = `${noteName(keyOf(n))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? (n.chord ? 'Akkord ' + n.chord.map((m) => noteName(Math.round(m - S.ref))).join(' ') : 'mehrstimmig') : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
     $('selToggle').textContent = S.disabled.has(n.id) ? 'Freigeben' : 'Sperren';
   }
   $('selToggle').onclick = () => { const n = S.selected; if (!n) return; S.disabled.has(n.id) ? S.disabled.delete(n.id) : S.disabled.add(n.id); rebuild(); showSel(); };

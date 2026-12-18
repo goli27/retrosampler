@@ -21,6 +21,14 @@ Die Unsauberkeiten der Aufnahme (Rauschen, Raum, Nachklang des vorigen Tons) sin
 
 ## Wie es funktioniert
 
+Standard ist die **KI-Erkennung mit [Basic Pitch](https://github.com/spotify/basic-pitch)** (Spotify, Apache-2.0).
+Das Modell (0,9 MB) wird beim ersten Mal von jsDelivr geladen und läuft lokal im Browser; die Audiodatei verlässt den Rechner nicht.
+Vorher wird die Grundstimmung der Aufnahme geschätzt und das Audio für die Erkennung auf 440 Hz gezogen,
+damit Töne einer zu schnell oder zu langsam laufenden Platte nicht zwischen den Halbtönen landen.
+Gleichzeitig angeschlagene Töne werden zu Akkorden gruppiert und auf ihren obersten Ton gemappt (eigene, zuschaltbare Ebene).
+
+Die schnelle eigene Analyse (ohne Netz, ungenauer) ist weiterhin wählbar:
+
 `web/analysis.js`
 - Heruntertakten auf ca. 11 kHz
 - Toneinsätze per Spectral Flux mit adaptiver Schwelle, auf volle Abtastrate verfeinert

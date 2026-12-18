@@ -229,15 +229,19 @@
     const f = 440 * Math.pow(2, (midi - 69) / 12);
     const peaks = segmentPeaks(y, srA, t0, t1);
     if (!peaks.length) return { shift: 0, harm: 0, poly: true };
-    const cands = [];
-    for (let o = -2; o <= 2; o++) {
-      const c = f * Math.pow(2, o);
-      if (c < 40 || c > 2000) continue;
-      cands.push({ o, ...explained(peaks, c) });
+    const r0 = explained(peaks, f);
+    let pick = { o: 0, ...r0 };
+    // nach oben: wenn die ungeraden Harmonischen fehlen, war f eine Unterperiode
+    for (let o = 1; o <= 2; o++) {
+      const c = f * Math.pow(2, o); if (c > 2000) break;
+      const r = explained(peaks, c);
+      if (r.ratio >= 0.93 * pick.ratio) pick = { o, ...r }; else break;
     }
-    const best = Math.max(...cands.map((c) => c.ratio));
-    let pick = cands.find((c) => c.o === 0) || cands[0];
-    for (const c of cands) if (c.ratio >= 0.88 * best && c.o > (pick.ratio >= 0.88 * best ? pick.o : -9)) pick = c;
+    // nach unten nur bei deutlich besserer Erklärung (fehlender Grundton bei Trichteraufnahmen)
+    if (pick.o === 0 && f / 2 >= 65) {
+      const r = explained(peaks, f / 2);
+      if (r.ratio >= r0.ratio + 0.15) pick = { o: -1, ...r };
+    }
     // mehrstimmig: Grundton erklärt das Spektrum schlecht oder der stärkste
     // Peak ist eine sehr hohe Harmonische (typisch für Akkorde → gemeinsame Unterperiode)
     const poly = pick.ratio < 0.7 || pick.hTop > 5 || pick.hTop === 0;

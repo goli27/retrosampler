@@ -551,7 +551,8 @@
       S.master.connect(comp).connect(S.ctx.destination);
       applyVolume();
     }
-    if (S.ctx.state === 'suspended') S.ctx.resume();
+    // Safari kennt zusätzlich 'interrupted'; nach langer Rechenzeit bei jeder Geste neu starten
+    if (S.ctx.state !== 'running') S.ctx.resume().catch(() => {});
     return S.ctx;
   }
   function applyVolume() { if (S.master) S.master.gain.value = +$('vol').value / 100; }

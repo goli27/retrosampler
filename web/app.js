@@ -71,7 +71,7 @@
 
   // ---------- Instrument aufbauen ----------
   function effMidi(n) { return n.midi + 12 * (S.octShift.get(n.id) || 0); }
-  function usable(n) { return n.midi != null && !S.disabled.has(n.id) && n.conf >= +$('minConf').value; }
+  function usable(n) { return n.midi != null && !S.disabled.has(n.id) && n.conf >= +$('minConf').value && (!n.poly || $('poly').checked); }
 
   function rebuild() {
     const notes = S.analysis.notes.filter(usable);
@@ -145,6 +145,7 @@
     const e = S.inst.keys.get(src);
     let b = 0; while (b < e.bounds.length && vel > e.bounds[b]) b++;
     const band = e.bands[b];
+    if (!$('rr').checked) return band.reduce((p, c) => (c.n.conf > p.n.conf ? c : p));
     const rk = src + ':' + b;
     let i = S.rr.get(rk);
     if (i == null) i = Math.floor(Math.random() * band.length);
@@ -327,10 +328,13 @@
       if (n.midi == null) continue;
       const y = g.H - (effMidi(n) - g.lo + 0.5) * g.rowH - 3;
       const x = n.t0 * g.pps, w = Math.max(3, (n.t1 - n.t0) * g.pps - 1);
-      c.fillStyle = usable(n) ? accent : off;
-      c.globalAlpha = usable(n) ? 0.35 + 0.65 * n.conf : 0.7;
-      c.fillRect(x, y, w, 6);
-      c.globalAlpha = 1;
+      if (n.poly && !usable(n)) { c.strokeStyle = off; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, w - 1, 5); }
+      else {
+        c.fillStyle = usable(n) ? accent : off;
+        c.globalAlpha = usable(n) ? 0.35 + 0.65 * n.conf : 0.7;
+        c.fillRect(x, y, w, 6);
+        c.globalAlpha = 1;
+      }
       if (S.selected === n) { c.strokeStyle = css.getPropertyValue('--ink'); c.lineWidth = 2; c.strokeRect(x - 1, y - 2, w + 2, 10); }
     }
   }
@@ -352,7 +356,7 @@
     ['selToggle', 'selDown', 'selUp'].forEach((id) => ($(id).disabled = !has));
     if (!has) { $('selInfo').textContent = 'Kein Snippet gewählt.'; return; }
     const cents = Math.round((effMidi(n) - Math.round(effMidi(n))) * 100);
-    $('selInfo').textContent = `${noteName(Math.round(effMidi(n)))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
+    $('selInfo').textContent = `${noteName(Math.round(effMidi(n)))} (${cents >= 0 ? '+' : ''}${cents} ct) · bei ${n.t0.toFixed(2)} s · ${n.poly ? 'mehrstimmig' : 'einstimmig'} · Sicherheit ${Math.round(n.conf * 100)} % · ${n.levelDb.toFixed(0)} dB`;
     $('selToggle').textContent = S.disabled.has(n.id) ? 'Freigeben' : 'Sperren';
   }
   $('selToggle').onclick = () => { const n = S.selected; if (!n) return; S.disabled.has(n.id) ? S.disabled.delete(n.id) : S.disabled.add(n.id); rebuild(); showSel(); };
@@ -444,6 +448,7 @@
     el.addEventListener('input', upd); upd();
   }
   $('minConf').addEventListener('input', () => S.analysis && rebuild());
+  $('poly').addEventListener('change', () => S.analysis && rebuild());
   $('vol').addEventListener('input', applyVolume);
   $('reanalyze').onclick = runAnalysis;
   $('expBtn').onclick = () => {

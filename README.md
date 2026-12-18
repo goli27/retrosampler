@@ -25,6 +25,8 @@ Die Unsauberkeiten der Aufnahme (Rauschen, Raum, Nachklang des vorigen Tons) sin
 - Heruntertakten auf ca. 11 kHz
 - Toneinsätze per Spectral Flux mit adaptiver Schwelle, auf volle Abtastrate verfeinert
 - Tonhöhe pro Ton per YIN in den ersten ~350 ms, Median + Streuung ergeben Tonhöhe und „Sicherheit“
+- Oktavprüfung am Spektrum: erklären die Harmonischen von 2f das Spektrum genauso gut, war f eine Unterperiode
+- Mehrstimmigkeit (Akkorde, Doppelgriffe) wird erkannt; diese Snippets sind standardmäßig aus, weil ihre Tonhöhe mehrdeutig ist
 
 `web/app.js`
 - pro MIDI-Taste alle brauchbaren Snippets, nach Pegel in bis zu 3 Velocity-Bänder geteilt, darin Round-Robin
@@ -35,6 +37,7 @@ Die Unsauberkeiten der Aufnahme (Rauschen, Raum, Nachklang des vorigen Tons) sin
 
 ```
 node test/analysis.test.js        # synthetischer Test der Analyse
+node test/octave.test.js          # Oktavfehler bei schwachem Grundton
 python3 tools/build_single.py     # web/* -> dist/retrosampler.html
 ```
 

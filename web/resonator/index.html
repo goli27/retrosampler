@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resonanzkörper</title>
+<meta name="claude:search" content="Spielbares Instrument aus einer alten Schallplattenaufnahme. Tasten und Akkorde geben die Tonhöhe vor, die Aufnahme regt gestimmte Filter an und liefert den Klang. Mit Regler zwischen roher Aufnahme und gestimmtem Klang, Nachklang, Anschlag und Bandtempo. Blaue Oberfläche mit Klaviatur und bewegtem Spektrum. Resonator, Sampler, Synthesizer, Found Footage.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1b35a8;--deep:#10206e;--pale:#dbe5ff;--soft:#a9bcff;--hot:#ff6a45;--ink:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Gabarito,"Avenir Next",system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+.in{max-width:1080px;margin:auto;padding-inline:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;padding-block:14px 8px}
+h1{font-size:32px;line-height:1.05;font-weight:800;margin:0}
+header p{margin:0;color:var(--pale)}
+button,.file{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;color:var(--ink);background:var(--deep);border:2px solid transparent;border-radius:10px;min-height:46px;padding:8px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button[aria-pressed=true]{background:var(--hot);color:#210a04}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#stage{position:relative;background:var(--deep)}
+#spec{display:block;width:100%;height:clamp(150px,27vh,300px)}
+#wave{display:block;width:100%;height:58px;cursor:pointer;touch-action:pan-y}
+#start{position:absolute;inset:0;margin:auto;width:max-content;max-width:90%;height:56px;background:var(--hot);color:#210a04;font-size:18px;padding-inline:22px}
+#start:disabled{background:var(--soft);color:var(--deep)}
+.tag{position:absolute;top:8px;font-size:13px;pointer-events:none}
+#pads{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:12px}
+.mix{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;font-weight:600;padding-block:12px 0}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:var(--soft)}
+input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:var(--soft)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:50%;background:#fff;border:0}
+input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;background:#fff;border:0}
+#mix::-webkit-slider-thumb{background:var(--hot)}#mix::-moz-range-thumb{background:var(--hot)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:0 8px}
+#oct{min-width:84px;text-align:center}
+#kb{position:relative;height:clamp(150px,24vh,210px);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.k{position:absolute;top:0;height:100%;background:#fff;border-radius:0 0 8px 8px;border:1px solid var(--bg);color:#10206e;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;font-size:13px;pointer-events:none}
+.k.b{height:60%;background:#0a1240;z-index:2;border-radius:0 0 6px 6px}
+.k.on{background:var(--hot)}
+#ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:4px 24px;margin-block:18px 8px}
+#ctl label span{display:flex;justify-content:space-between}
+#ctl output{color:var(--pale);font-variant-numeric:tabular-nums}
+footer{color:var(--pale);padding-block:14px 32px;font-size:15px}
+footer p{margin:8px 0;max-width:70ch}
+a{color:#fff}
+.file{display:inline-flex;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.file:focus-within{outline:3px solid #fff}
+@media(min-width:800px){#pads{grid-template-columns:repeat(6,minmax(0,1fr))}h1{font-size:40px}}
+@media(max-width:600px){header{padding-block:8px 6px}h1{font-size:28px}header p{display:none}#spec{height:112px}#wave{height:50px}.mix{padding-top:4px}#pads{margin-block:4px 8px}.bar button{padding-inline:12px}#oct{min-width:60px}#kb{height:158px}}
+@media(pointer:coarse){.desk{display:none}}
+</style>
+</head>
+<body>
+<header class="in"><h1>Resonanzkörper</h1><p>Die Taste gibt den Ton vor, die Aufnahme den Klang.</p></header>
+<div id="stage">
+  <canvas id="spec" role="img" aria-label="Bewegtes Spektrum des Klangs, gespielte Töne farbig"></canvas>
+  <canvas id="wave" role="slider" tabindex="0" aria-label="Stelle in der Aufnahme" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
+  <button id="start" disabled>Aufnahme wird vorbereitet …</button>
+</div>
+<main class="in">
+  <div class="mix"><label for="mix">Rohe Aufnahme</label><input type="range" id="mix" min="0" max="1" step="0.01" value="0.85"><span>Gestimmt</span></div>
+  <div id="pads" aria-label="Akkorde"></div>
+  <div class="bar">
+    <button id="down" aria-label="Oktave tiefer">−</button><span id="oct"></span><button id="up" aria-label="Oktave höher">+</button>
+    <button id="hold" aria-pressed="false">Halten</button><button id="off">Aus</button>
+  </div>
+  <div id="kb" aria-label="Klaviatur"></div>
+  <div id="ctl"></div>
+  <div class="bar"><button id="running" aria-pressed="false">Band läuft immer</button><label class="file">Eigene Aufnahme laden<input type="file" id="file" accept="audio/*"></label></div>
+</main>
+<footer class="in">
+  <p id="status" role="status"></p>
+  <p id="credit"></p>
+  <p>Tipp auf die Wellenform, um eine andere Stelle der Platte zu nehmen. „Band läuft immer“ spielt die Aufnahme auch ohne Taste weiter.</p>
+  <p class="desk">Am Rechner: A bis Ö sind die weißen Tasten, W E T Z U O P die schwarzen, Y und X wechseln die Oktave. MIDI-Keyboards werden in Chrome erkannt.</p>
+</footer>
+<script src="demo.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

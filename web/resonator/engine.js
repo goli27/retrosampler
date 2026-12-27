@@ -3,6 +3,7 @@
 (function (root) {
   'use strict';
   const PARTIALS = 14, MAX_VOICES = 8, BURST = 0.07;
+  const WIDE = 6;                           // zweites, breiteres Filter je Teilton: hält laute Nachbartöne der Aufnahme draußen
   const LEVEL = 0.09;                       // Ziel-RMS einer Stimme und der rohen Aufnahme
   const midiHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -82,7 +83,8 @@
       const lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -9; lim.ratio.value = 12; lim.knee.value = 6; lim.attack.value = 0.004; lim.release.value = 0.2;
       this.tape.connect(this.raw).connect(this.master); this.wet.connect(this.master);
-      this.master.connect(lim).connect(out || ctx.destination);
+      const post = g(); post.gain.value = 0.95;
+      this.master.connect(lim).connect(post).connect(out || ctx.destination);
       this.applyMix();
     }
     load(buffer, mono, info) {
@@ -143,7 +145,7 @@
         const fine = info.mean(src - w, src + w) / rate, broad = info.mean(src / 1.15, src * 1.15) / rate;
         const color = Math.pow(Math.max(1e-6, broad * rate / info.peak), 0.22);
         const target = color * Math.pow(k, -2.2 * (1 - p.bright));
-        const have = Math.sqrt(Math.max(Math.pow(fine, 0.8) * Math.pow(broad, 0.2), info.peak * 1e-6) * bw * 1.5708);
+        const have = Math.sqrt(Math.max(Math.pow(fine, 0.8) * Math.pow(broad, 0.2), info.peak * 1e-6) * bw * 1.5708 * WIDE / (WIDE + 1));
         out.push({ f, bw, gain: target / have }); sum += target * target;
       }
       for (const o of out) o.gain *= LEVEL / Math.sqrt(sum || 1);
@@ -153,7 +155,7 @@
       const pl = this.plan(v.key);
       v.bank.forEach((b, i) => {
         const o = pl[i]; if (!o) return;
-        this.ramp(b.bq.Q, o.f / o.bw); this.ramp(b.g.gain, o.gain);
+        this.ramp(b.bq.Q, o.f / o.bw); this.ramp(b.pre.Q, o.f / o.bw / WIDE); this.ramp(b.g.gain, o.gain);
       });
       v.plan = pl;
     }
@@ -169,9 +171,10 @@
       this.tape.connect(gate).connect(inp); out.gain.value = 0.35 + 0.65 * vel; out.connect(this.wet);
       const v = { key, gate, inp, out, plan: this.plan(key) };
       v.bank = v.plan.map((o, i) => {
-        const bq = c.createBiquadFilter(), g = c.createGain();
-        bq.type = 'bandpass'; bq.frequency.value = o.f; bq.Q.value = o.f / o.bw; g.gain.value = o.gain;
-        inp.connect(bq).connect(g).connect(pan[i % 2]); return { bq, g };
+        const pre = c.createBiquadFilter(), bq = c.createBiquadFilter(), g = c.createGain();
+        pre.type = bq.type = 'bandpass'; pre.frequency.value = bq.frequency.value = o.f;
+        bq.Q.value = o.f / o.bw; pre.Q.value = o.f / o.bw / WIDE; g.gain.value = o.gain;
+        inp.connect(pre).connect(bq).connect(g).connect(pan[i % 2]); return { pre, bq, g };
       });
       this.voices.set(key, v); this.strike(v, vel);
     }
@@ -187,7 +190,7 @@
         for (let i = 0; i < n; i++) { const s = (this.mono[a + i] || 0) * Math.sin((Math.PI * i) / n); x += s * Math.cos(w * i); y += s * Math.sin(w * i); }
         const amp = 2 * Math.PI * o.bw * Math.hypot(x, y) * dt * o.gain; e += (amp * amp) / 2;
       }
-      const g = Math.min(400, (3.2 * LEVEL * amt) / Math.sqrt(e || 1)), t = this.ctx.currentTime;
+      const g = Math.min(400, (4 * LEVEL * amt) / Math.sqrt(e || 1)), t = this.ctx.currentTime;
       const s = this.ctx.createBufferSource(), eg = this.ctx.createGain();
       s.buffer = this.buffer; s.playbackRate.value = this.rate;
       eg.gain.value = 0;

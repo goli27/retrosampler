@@ -185,7 +185,7 @@
   buildKeys();
   const D = window.RESONATOR_DEMO;
   if (D) {
-    const a = document.createElement('a'); a.href = D.page; a.textContent = D.title; $('credit').append('Aufnahme: ', a, `, Wikimedia Commons, ${D.license}.`);
+    const a = document.createElement('a'); a.href = D.page; a.textContent = D.title; $('credit').append('Aufnahme: ', a, `, ${D.source}, ${D.license}.`);
     load(Uint8Array.from(atob(D.mp3), (c) => c.charCodeAt(0)).buffer, D.title);
   } else load(new ArrayBuffer(0), 'Demo');
   window.resonatorUI = { get engine() { return eng; }, get loaded() { return loaded; } };

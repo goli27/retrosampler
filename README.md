@@ -41,12 +41,22 @@ Die schnelle eigene Analyse (ohne Netz, ungenauer) ist weiterhin wählbar:
 - Wiedergabe direkt aus der Originaldatei (Vorlauf, Ausklang, Release einstellbar)
 - SFZ/WAV/ZIP-Export ohne Bibliotheken
 
+## Resonanzkörper (zweiter Prototyp)
+
+`dist/resonator.html` dreht das Prinzip um: Die Taste gibt die Tonhöhe vor, die Aufnahme liefert den Klang.
+Jede Taste ist eine Bank schmaler Bandpässe auf Grundton und bis zu 14 Teiltönen, durch die die Aufnahme läuft.
+Es gibt keine Tonerkennung; nur die Grundstimmung der Platte wird geschätzt und ausgeglichen.
+Der Pegel jedes Teiltons gleicht aus, wie viel Energie die Aufnahme dort hat, damit alle Tasten ähnlich laut sind.
+Beim Tastendruck stößt ein echter Anschlag aus der Aufnahme die Filter an.
+Quellen in `web/resonator/`, Demo: Vess L. Ossman, The Buffalo Rag (1906, gemeinfrei, Free Music Archive).
+
 ## Entwickeln
 
 ```
 node test/analysis.test.js        # synthetischer Test der Analyse
 node test/octave.test.js          # Oktavfehler bei schwachem Grundton
 python3 tools/build_single.py     # web/* -> dist/retrosampler.html
+python3 tools/build_resonator.py  # web/resonator/* -> dist/resonator.html
 ```
 
 ## Rechte
